@@ -35,3 +35,46 @@ class UserOut(BaseModel):
     email: str
     full_name: str
     role: str
+
+
+class TripItem(BaseModel):
+    id: int
+    origin: str
+    destination: str
+    operator: str
+    departure_at: str
+    bus_type: str
+    fare_inr: int
+    seats_left: int
+
+
+class TripPage(BaseModel):
+    items: list[TripItem]
+    total: int
+    page: int
+    limit: int
+
+
+class BookingIn(BaseModel):
+    # No amount field: the server always decides the price.
+    trip_id: int
+    seats: int = Field(ge=1, le=6)
+
+
+class BookingOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    trip_id: int
+    passenger_id: int
+    seats: int
+    amount_inr: int
+    status: str
+    created_at: str
+
+
+class BookingPage(BaseModel):
+    items: list[BookingOut]
+    total: int
+    page: int
+    limit: int
