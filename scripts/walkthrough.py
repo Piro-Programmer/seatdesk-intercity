@@ -11,6 +11,7 @@ import base64
 import json
 import os
 import sys
+import time
 from datetime import datetime, timedelta, timezone
 
 import httpx
@@ -59,6 +60,27 @@ def _short(response):
         return response.text[:200]
 
 
+def page_ok(body, total, page, limit, ids):
+    return (body["total"], body["page"], body["limit"], [i["id"] for i in body["items"]]) == \
+        (total, page, limit, ids)
+
+
+def page_summary(body):
+    return (f"total {body['total']}, page {body['page']}, limit {body['limit']}, "
+            f"ids {[i['id'] for i in body['items']]}")
+
+
+NOTIFICATIONS = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                             "notifications.log")
+
+
+def read_notifications():
+    if not os.path.exists(NOTIFICATIONS):
+        return []
+    with open(NOTIFICATIONS, encoding="utf-8") as f:
+        return f.read().splitlines()
+
+
 def tamper_payload(token):
     """Change the role inside the payload but keep the original signature."""
     header, payload, signature = token.split(".")
@@ -103,6 +125,98 @@ def main():
     short = dict(new_user, email="short.pw@mail.test", password="short")
     check("W07", "POST /auth/register password 'short'", client.post("/auth/register", json=short), 422,
           show="(validation error)")
+
+    # W08
+    r = call("GET", "/trips")
+    b = r.json()
+    first = {"id": 2, "origin": "Bengaluru", "destination": "Chennai", "operator": "Highway Kings",
+             "departure_at": "2026-12-01 18:00:00", "bus_type": "AC Sleeper", "fare_inr": 920,
+             "seats_left": 26}
+    check("W08", "GET /trips", r, 200,
+          page_ok(b, 40, 1, 10, [2, 3, 4, 5, 7, 8, 9, 10, 12, 13]) and b["items"][0] == first
+          and "x-process-time" in r.headers,
+          show=page_summary(b) + f" first={json.dumps(b['items'][0])}"
+               f" X-Process-Time={r.headers.get('x-process-time')}")
+
+    # W09 - W12
+    for step, query, total, page, limit, expected_ids in [
+        ("W09", "origin=Pune&destination=Goa", 4, 1, 10, [42, 43, 44, 45]),
+        ("W10", "max_fare=600", 12, 1, 10, [5, 8, 9, 10, 22, 23, 24, 25, 27, 28]),
+        ("W11", "origin=pune&destination=goa&max_fare=800", 2, 1, 10, [42, 43]),
+        ("W12", "page=2&limit=15", 40, 2, 15,
+         [20, 22, 23, 24, 25, 27, 28, 29, 30, 32, 33, 34, 35, 37, 38]),
+    ]:
+        r = call("GET", f"/trips?{query}")
+        check(step, f"GET /trips?{query}", r, 200,
+              page_ok(r.json(), total, page, limit, expected_ids), show=page_summary(r.json()))
+
+    # W13
+    check("W13", "GET /trips?max_fare=0", call("GET", "/trips?max_fare=0"), 422, show="(validation error)")
+    check("W13", "GET /trips?limit=51", call("GET", "/trips?limit=51"), 422, show="(validation error)")
+
+    # W14
+    r = call("GET", "/trips/22")
+    t = r.json()
+    check("W14", "GET /trips/22", r, 200,
+          (t["origin"], t["destination"], t["departure_at"], t["bus_type"], t["fare_inr"], t["seats_left"])
+          == ("Pune", "Mumbai", "2026-12-01 18:00:00", "AC Seater", 280, 35))
+    check("W14", "GET /trips/999", call("GET", "/trips/999"), 404)
+
+    # W15 - W18: operator desk (added on Day 6)
+
+    # W19
+    log_before = read_notifications()
+    r = call("POST", "/bookings", as_user=aarav, json={"trip_id": 22, "seats": 3})
+    expected = {"id": 111, "trip_id": 22, "passenger_id": 5, "seats": 3, "amount_inr": 840,
+                "status": "held", "created_at": "2026-12-01 09:00:00"}
+    check("W19", "POST /bookings trip 22 seats 3 (aarav)", r, 201, r.json() == expected)
+    time.sleep(0.3)  # the background task runs just after the response
+    new_lines = read_notifications()[len(log_before):]
+    line = next((x for x in new_lines if x.startswith("booking 111:")), None)
+    print(f"W19 notifications.log -> {line!r}  [{'PASS' if line else 'FAIL'}]")
+    if not line:
+        failures.append("W19")
+    r = call("GET", "/trips/22")
+    check("W19", "GET /trips/22 seats_left", r, 200, r.json()["seats_left"] == 32,
+          show=f"seats_left {r.json()['seats_left']}")
+
+    # W20
+    for body, user, expected_status, label in [
+        ({"trip_id": 22, "seats": 0}, aarav, 422, "seats 0"),
+        ({"trip_id": 22, "seats": 7}, aarav, 422, "seats 7"),
+        ({"trip_id": 999, "seats": 1}, aarav, 404, "trip_id 999"),
+        ({"trip_id": 1, "seats": 1}, aarav, 400, "trip_id 1 (departed)"),
+        ({"trip_id": 22, "seats": 1}, "ops.manager@seatdesk.test", 403, "valid body as ops.manager"),
+        ({"trip_id": 22, "seats": 1}, None, 401, "valid body, no token"),
+    ]:
+        r = call("POST", "/bookings", as_user=user, json=body)
+        check("W20", f"POST /bookings {label}", r, expected_status,
+              show="(validation error)" if r.status_code == 422 else None)
+
+    # W21 needs W17 first: W17 releases stale holds #14 and #63 on trip 15, freeing 4 seats.
+    if "/operator/release-stale-holds" not in client.get("/openapi.json").json()["paths"]:
+        print("W21 skipped: depends on W17 (operator desk, Day 6)")
+    else:
+        run_w21(aarav)
+
+    return finish_extra_checks(aarav)
+
+
+def run_w21(aarav):
+    for expected_id in (112, 113, 114, 115):
+        r = call("POST", "/bookings", as_user=aarav, json={"trip_id": 15, "seats": 6})
+        check("W21", "POST /bookings trip 15 seats 6 (aarav)", r, 201,
+              r.json().get("id") == expected_id and r.json().get("amount_inr") == 8940,
+              show=f"id {r.json().get('id')} amount_inr {r.json().get('amount_inr')}")
+    r = call("GET", "/trips/15")
+    check("W21", "GET /trips/15", r, 200, r.json()["seats_left"] == 0,
+          show=f"seats_left {r.json()['seats_left']}")
+    r = call("POST", "/bookings", as_user=aarav, json={"trip_id": 15, "seats": 1})
+    check("W21", "POST /bookings trip 15 seats 1 (aarav)", r, 400,
+          "0 seats" in str(r.json().get("detail", "")))
+
+
+def finish_extra_checks(aarav):
 
     # Token tampering evidence
     good = token_for(aarav)
