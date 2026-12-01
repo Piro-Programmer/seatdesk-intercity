@@ -194,12 +194,83 @@ def main():
               show="(validation error)" if r.status_code == 422 else None)
 
     # W21 needs W17 first: W17 releases stale holds #14 and #63 on trip 15, freeing 4 seats.
-    if "/operator/release-stale-holds" not in client.get("/openapi.json").json()["paths"]:
-        print("W21 skipped: depends on W17 (operator desk, Day 6)")
-    else:
+    operator_desk = "/operator/release-stale-holds" in client.get("/openapi.json").json()["paths"]
+    if operator_desk:
         run_w21(aarav)
+    else:
+        print("W21 skipped: depends on W17 (operator desk, Day 6)")
+
+    run_w22(aarav)
+    # W23: operator summary (added on Day 6)
+    run_w24(aarav)
+    run_w25()
+
+    # W26 and W27 count bookings created or released by W17 and W21.
+    if operator_desk:
+        run_w26_w27(aarav)
+    else:
+        print("W26-W27 skipped: depend on W17 and W21 (operator desk, Day 6)")
 
     return finish_extra_checks(aarav)
+
+
+def run_w22(aarav):
+    check("W22", "POST /bookings/111/pay (diya)",
+          call("POST", "/bookings/111/pay", as_user="diya@mail.test"), 403)
+    r = call("POST", "/bookings/111/pay", as_user=aarav)
+    check("W22", "POST /bookings/111/pay (aarav)", r, 200, r.json().get("status") == "confirmed")
+    check("W22", "POST /bookings/111/pay (aarav) again",
+          call("POST", "/bookings/111/pay", as_user=aarav), 400)
+
+
+def run_w24(aarav):
+    conductor = "conductor.one@seatdesk.test"
+    path = "/bookings/111/status"
+    for user, new_status, expected, label in [
+        (aarav, "boarded", 403, "as aarav {boarded}"),
+        (conductor, "completed", 400, "as conductor.one {completed}"),
+        (conductor, "held", 422, "as conductor.one {held}"),
+        (conductor, "boarded", 200, "as conductor.one {boarded}"),
+        (conductor, "boarded", 400, "as conductor.one {boarded} again"),
+        (conductor, "completed", 200, "as conductor.one {completed}"),
+    ]:
+        r = call("PATCH", path, as_user=user, json={"status": new_status})
+        extra = r.json().get("status") == new_status if expected == 200 else True
+        check("W24", f"PATCH {path} {label}", r, expected, extra,
+              show="(validation error)" if r.status_code == 422 else None)
+    check("W24", "POST /bookings/111/cancel (aarav) on a completed booking",
+          call("POST", "/bookings/111/cancel", as_user=aarav), 400)
+
+
+def run_w25():
+    for booking_id, user, expected, refund, label in [
+        (3, "dev@mail.test", 200, 740, "dev, 21.25 h -> 50% of 1480"),
+        (18, "ishaan@mail.test", 200, 2034, "ishaan, 36.75 h -> 90% of 2260"),
+        (1, "rohan@mail.test", 200, 0, "rohan, 9 h -> 0%"),
+        (1, "rohan@mail.test", 400, None, "rohan again"),
+        (6, "kabir@mail.test", 200, 0, "kabir, held booking"),
+        (2, "rohan@mail.test", 403, None, "rohan, not his booking"),
+    ]:
+        r = call("POST", f"/bookings/{booking_id}/cancel", as_user=user)
+        extra = r.json().get("refund_inr") == refund if expected == 200 else True
+        check("W25", f"POST /bookings/{booking_id}/cancel ({label})", r, expected, extra)
+
+
+def run_w26_w27(aarav):
+    r = call("GET", "/bookings?status=held", as_user="ops.manager@seatdesk.test")
+    check("W26", "GET /bookings?status=held (ops.manager)", r, 200,
+          r.json()["total"] == 5 and [b["id"] for b in r.json()["items"]] == [38, 112, 113, 114, 115],
+          show=page_summary(r.json()))
+    r = call("GET", "/bookings", as_user=aarav)
+    check("W27", "GET /bookings (aarav)", r, 200,
+          r.json()["total"] == 15
+          and [b["id"] for b in r.json()["items"]] == [22, 27, 28, 35, 41, 62, 72, 82, 91, 106],
+          show=page_summary(r.json()))
+    check("W27", "GET /bookings (conductor.one)",
+          call("GET", "/bookings", as_user="conductor.one@seatdesk.test"), 403)
+    r = call("GET", "/bookings", as_user="ops.manager@seatdesk.test")
+    check("W27", "GET /bookings (ops.manager)", r, 200, r.json()["total"] == 115,
+          show=f"total {r.json()['total']}")
 
 
 def run_w21(aarav):
