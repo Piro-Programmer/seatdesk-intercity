@@ -1,6 +1,7 @@
 """SeatDesk REST API.  Run: uvicorn main:app --port 8000"""
 import logging
 import time
+from datetime import datetime
 from pathlib import Path
 
 from fastapi import BackgroundTasks, Depends, FastAPI, HTTPException, Query, Request, status
@@ -9,15 +10,20 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from db import get_db
-from models import Booking, Route, Trip, User
-from schemas import (BookingIn, BookingOut, LoginIn, RegisterIn, TokenOut, TripItem, TripPage,
-                     UserOut)
+from models import Booking, Ledger, Route, Trip, User
+from schemas import (BookingIn, BookingOut, BookingPage, CancelOut, LoginIn, RegisterIn,
+                     StatusIn, TokenOut, TripItem, TripPage, UserOut)
 from security import (create_access_token, get_current_user, hash_password, require_roles,
                       verify_password)
-from seed_data import DESK_NOW
+from seed_data import DESK_NOW, FMT
 
 ACTIVE_STATUSES = ("held", "confirmed", "boarded", "completed")  # statuses that occupy seats
+ALLOWED_MOVES = {("confirmed", "boarded"), ("boarded", "completed")}  # PATCH /bookings/{id}/status
 NOTIFICATIONS_LOG = Path(__file__).resolve().parent / "notifications.log"
+
+
+def hours_until(departure_at, now):
+    return (datetime.strptime(departure_at, FMT) - datetime.strptime(now, FMT)).total_seconds() / 3600
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(message)s")
 logger = logging.getLogger("seatdesk")
@@ -173,3 +179,97 @@ def create_booking(
         f"{trip.id} for INR {booking.amount_inr}",
     )
     return booking
+
+
+@app.get("/bookings", response_model=BookingPage)
+def list_bookings(
+    status_filter: str | None = Query(None, alias="status"),
+    page: int = Query(1, ge=1),
+    limit: int = Query(10, ge=1, le=50),
+    user: User = Depends(require_roles("passenger", "operator")),
+    db: Session = Depends(get_db),
+):
+    stmt = select(Booking)
+    if user.role == "passenger":
+        stmt = stmt.where(Booking.passenger_id == user.id)  # passengers see only their own
+    if status_filter:
+        stmt = stmt.where(Booking.status == status_filter)
+    total = count_rows(db, stmt)
+    items = db.scalars(stmt.order_by(Booking.id).offset((page - 1) * limit).limit(limit)).all()
+    return BookingPage(items=items, total=total, page=page, limit=limit)
+
+
+def get_booking_or_404(db: Session, booking_id: int) -> Booking:
+    booking = db.get(Booking, booking_id)
+    if booking is None:
+        raise HTTPException(status_code=404, detail="Booking not found")
+    return booking
+
+
+def ensure_owner(booking: Booking, user: User) -> None:
+    if booking.passenger_id != user.id:
+        raise HTTPException(status_code=403, detail="This booking belongs to another passenger")
+
+
+@app.post("/bookings/{booking_id}/pay", response_model=BookingOut)
+def pay_booking(
+    booking_id: int,
+    user: User = Depends(require_roles("passenger")),
+    db: Session = Depends(get_db),
+):
+    booking = get_booking_or_404(db, booking_id)
+    ensure_owner(booking, user)
+    if booking.status != "held":
+        raise HTTPException(status_code=400, detail="Only a held booking can be paid")
+    booking.status = "confirmed"
+    db.add(Ledger(booking_id=booking.id, entry_type="charge", amount_inr=booking.amount_inr))
+    db.commit()  # status change and charge are saved together
+    db.refresh(booking)
+    return booking
+
+
+@app.patch("/bookings/{booking_id}/status", response_model=BookingOut)
+def change_booking_status(
+    booking_id: int,
+    body: StatusIn,
+    user: User = Depends(require_roles("operator", "conductor")),
+    db: Session = Depends(get_db),
+):
+    booking = get_booking_or_404(db, booking_id)
+    if (booking.status, body.status) not in ALLOWED_MOVES:
+        raise HTTPException(status_code=400,
+                            detail=f"Cannot move a booking from {booking.status} to {body.status}")
+    booking.status = body.status
+    db.commit()
+    db.refresh(booking)
+    return booking
+
+
+def refund_percent(hours: float) -> int:
+    if hours >= 24:
+        return 90
+    if hours >= 12:
+        return 50
+    return 0
+
+
+@app.post("/bookings/{booking_id}/cancel", response_model=CancelOut)
+def cancel_booking(
+    booking_id: int,
+    user: User = Depends(require_roles("passenger")),
+    db: Session = Depends(get_db),
+):
+    booking = get_booking_or_404(db, booking_id)
+    ensure_owner(booking, user)
+    if booking.status not in ("held", "confirmed"):
+        raise HTTPException(status_code=400,
+                            detail=f"A {booking.status} booking cannot be cancelled")
+    refund = 0
+    if booking.status == "confirmed":  # a held booking was never charged: refund 0, no ledger row
+        hours = hours_until(booking.trip.departure_at, DESK_NOW)
+        refund = booking.amount_inr * refund_percent(hours) // 100
+        if refund > 0:
+            db.add(Ledger(booking_id=booking.id, entry_type="refund", amount_inr=refund))
+    booking.status = "cancelled"
+    db.commit()
+    return CancelOut(id=booking.id, status=booking.status, refund_inr=refund)
