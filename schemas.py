@@ -1,4 +1,6 @@
 """Pydantic request and response types."""
+from typing import Literal
+
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 
@@ -78,3 +80,14 @@ class BookingPage(BaseModel):
     total: int
     page: int
     limit: int
+
+
+class StatusIn(BaseModel):
+    # Any other value (held, confirmed, cancelled, ...) is rejected with 422.
+    status: Literal["boarded", "completed"]
+
+
+class CancelOut(BaseModel):
+    id: int
+    status: str
+    refund_inr: int
