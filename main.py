@@ -1,7 +1,7 @@
 """SeatDesk REST API.  Run: uvicorn main:app --port 8000"""
 import logging
 import time
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 
 from fastapi import BackgroundTasks, Depends, FastAPI, HTTPException, Query, Request, status
@@ -12,13 +12,14 @@ from sqlalchemy.orm import Session
 from db import get_db
 from models import Booking, Ledger, Route, Trip, User
 from schemas import (BookingIn, BookingOut, BookingPage, CancelOut, LoginIn, RegisterIn,
-                     StatusIn, TokenOut, TripItem, TripPage, UserOut)
+                     ReleaseOut, StatusIn, SummaryOut, TokenOut, TripItem, TripPage, UserOut)
 from security import (create_access_token, get_current_user, hash_password, require_roles,
                       verify_password)
 from seed_data import DESK_NOW, FMT
 
 ACTIVE_STATUSES = ("held", "confirmed", "boarded", "completed")  # statuses that occupy seats
 ALLOWED_MOVES = {("confirmed", "boarded"), ("boarded", "completed")}  # PATCH /bookings/{id}/status
+HOLD_MINUTES = 15  # a held booking older than this at DESK_NOW is stale
 NOTIFICATIONS_LOG = Path(__file__).resolve().parent / "notifications.log"
 
 
@@ -273,3 +274,58 @@ def cancel_booking(
     booking.status = "cancelled"
     db.commit()
     return CancelOut(id=booking.id, status=booking.status, refund_inr=refund)
+
+
+# ---------------------------------------------------------------- operator desk
+
+@app.get("/operator/summary", response_model=SummaryOut)
+def operator_summary(
+    user: User = Depends(require_roles("operator")),
+    db: Session = Depends(get_db),
+):
+    def ledger_total(entry_type: str) -> int:
+        return db.scalar(select(func.coalesce(func.sum(Ledger.amount_inr), 0))
+                         .where(Ledger.entry_type == entry_type))
+
+    revenue = ledger_total("charge") - ledger_total("refund")
+
+    # Only statuses that actually occur appear in the result.
+    by_status = dict(db.execute(
+        select(Booking.status, func.count(Booking.id)).group_by(Booking.status)).all())
+
+    # Most seats in non-cancelled bookings; on a tie the lower route id wins.
+    seats = func.sum(Booking.seats)
+    busiest = db.execute(
+        select(Route.origin, Route.destination, seats)
+        .join(Trip, Trip.route_id == Route.id)
+        .join(Booking, Booking.trip_id == Trip.id)
+        .where(Booking.status != "cancelled")
+        .group_by(Route.id, Route.origin, Route.destination)
+        .order_by(seats.desc(), Route.id.asc())
+        .limit(1)
+    ).first()
+
+    return SummaryOut(
+        revenue_inr=revenue,
+        bookings_by_status=by_status,
+        busiest_route=f"{busiest.origin} to {busiest.destination}" if busiest else None,
+        busiest_route_seats=busiest[2] if busiest else 0,
+    )
+
+
+@app.post("/operator/release-stale-holds", response_model=ReleaseOut)
+def release_stale_holds(
+    user: User = Depends(require_roles("operator")),
+    db: Session = Depends(get_db),
+):
+    cutoff = (datetime.strptime(DESK_NOW, FMT) - timedelta(minutes=HOLD_MINUTES)).strftime(FMT)
+    stale = db.scalars(
+        select(Booking)
+        .where(Booking.status == "held", Booking.created_at < cutoff)
+        .order_by(Booking.id)
+    ).all()
+    for booking in stale:
+        booking.status = "cancelled"  # never charged, so no ledger row
+    db.commit()
+    ids = [b.id for b in stale]
+    return ReleaseOut(released=len(ids), booking_ids=ids)
