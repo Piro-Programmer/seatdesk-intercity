@@ -162,7 +162,25 @@ def main():
           == ("Pune", "Mumbai", "2026-12-01 18:00:00", "AC Seater", 280, 35))
     check("W14", "GET /trips/999", call("GET", "/trips/999"), 404)
 
-    # W15 - W18: operator desk (added on Day 6)
+    # W15
+    check("W15", "GET /operator/summary (aarav)", call("GET", "/operator/summary", as_user=aarav), 403)
+
+    # W16
+    check_summary("W16", 182705, {"confirmed": 62, "cancelled": 18, "held": 14, "completed": 16},
+                  "Goa to Mumbai", 38)
+
+    # W17
+    stale_ids = [8, 11, 14, 25, 28, 58, 63, 78, 104, 105, 106, 107]
+    r = call("POST", "/operator/release-stale-holds", as_user=OPS)
+    check("W17", "POST /operator/release-stale-holds (ops.manager)", r, 200,
+          r.json() == {"released": 12, "booking_ids": stale_ids})
+    r = call("POST", "/operator/release-stale-holds", as_user=OPS)
+    check("W17", "POST /operator/release-stale-holds again", r, 200,
+          r.json() == {"released": 0, "booking_ids": []})
+
+    # W18
+    check_summary("W18", 182705, {"confirmed": 62, "cancelled": 30, "held": 2, "completed": 16},
+                  "Goa to Mumbai", 34)
 
     # W19
     log_before = read_notifications()
@@ -193,25 +211,48 @@ def main():
         check("W20", f"POST /bookings {label}", r, expected_status,
               show="(validation error)" if r.status_code == 422 else None)
 
-    # W21 needs W17 first: W17 releases stale holds #14 and #63 on trip 15, freeing 4 seats.
-    operator_desk = "/operator/release-stale-holds" in client.get("/openapi.json").json()["paths"]
-    if operator_desk:
-        run_w21(aarav)
-    else:
-        print("W21 skipped: depends on W17 (operator desk, Day 6)")
-
+    # W21 relies on W17 having released stale holds #14 and #63 on trip 15 (4 seats).
+    run_w21(aarav)
     run_w22(aarav)
-    # W23: operator summary (added on Day 6)
+
+    # W23
+    check_summary("W23", 183545, {"confirmed": 63, "cancelled": 30, "held": 6, "completed": 16},
+                  "Bengaluru to Hyderabad", 47)
+
     run_w24(aarav)
     run_w25()
+    run_w26_w27(aarav)
 
-    # W26 and W27 count bookings created or released by W17 and W21.
-    if operator_desk:
-        run_w26_w27(aarav)
-    else:
-        print("W26-W27 skipped: depend on W17 and W21 (operator desk, Day 6)")
+    # W28
+    check_summary("W28", 180771, {"confirmed": 59, "cancelled": 34, "completed": 17, "held": 5},
+                  "Bengaluru to Hyderabad", 45)
+    check_ledger(105, 14)
 
     return finish_extra_checks(aarav)
+
+
+OPS = "ops.manager@seatdesk.test"
+DB_PATH = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "seatdesk.db")
+
+
+def check_summary(step, revenue, by_status, route, route_seats):
+    r = call("GET", "/operator/summary", as_user=OPS)
+    b = r.json()
+    check(step, "GET /operator/summary (ops.manager)", r, 200,
+          b.get("revenue_inr") == revenue and b.get("bookings_by_status") == by_status
+          and b.get("busiest_route") == route and b.get("busiest_route_seats") == route_seats)
+
+
+def check_ledger(rows, refunds):
+    """Read the ledger straight from the SQLite file the server uses."""
+    import sqlite3
+    with sqlite3.connect(DB_PATH) as conn:
+        total = conn.execute("SELECT COUNT(*) FROM ledger").fetchone()[0]
+        refund_rows = conn.execute("SELECT COUNT(*) FROM ledger WHERE entry_type = 'refund'").fetchone()[0]
+    ok = (total, refund_rows) == (rows, refunds)
+    if not ok:
+        failures.append("LEDGER")
+    print(f"LEDGER after W28 -> {total} rows, {refund_rows} refunds  [{'PASS' if ok else 'FAIL'}]")
 
 
 def run_w22(aarav):
