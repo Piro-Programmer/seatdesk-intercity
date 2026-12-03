@@ -103,3 +103,9 @@ class SummaryOut(BaseModel):
 class ReleaseOut(BaseModel):
     released: int
     booking_ids: list[int]
+
+
+class TimetableItem(BaseModel):
+    trip_id: int
+    operator: str
+    departure_at: str

@@ -9,10 +9,12 @@ from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from algo import merge_sorted
 from db import get_db
 from models import Booking, Ledger, Route, Trip, User
 from schemas import (BookingIn, BookingOut, BookingPage, CancelOut, LoginIn, RegisterIn,
-                     ReleaseOut, StatusIn, SummaryOut, TokenOut, TripItem, TripPage, UserOut)
+                     ReleaseOut, StatusIn, SummaryOut, TimetableItem, TokenOut, TripItem, TripPage,
+                     UserOut)
 from security import (create_access_token, get_current_user, hash_password, require_roles,
                       verify_password)
 from seed_data import DESK_NOW, FMT
@@ -329,3 +331,30 @@ def release_stale_holds(
     db.commit()
     ids = [b.id for b in stale]
     return ReleaseOut(released=len(ids), booking_ids=ids)
+
+
+# ---------------------------------------------------------------- timetable (Part C)
+
+@app.get("/routes/{route_id}/timetable", response_model=list[TimetableItem])
+def route_timetable(
+    route_id: int,
+    operator_a: str = Query(...),
+    operator_b: str = Query(...),
+    db: Session = Depends(get_db),
+):
+    if db.get(Route, route_id) is None:
+        raise HTTPException(status_code=404, detail="Route not found")
+
+    def operator_trips(operator: str) -> list[TimetableItem]:
+        trips = db.scalars(
+            select(Trip)
+            .where(Trip.route_id == route_id, Trip.operator == operator,
+                   Trip.departure_at >= DESK_NOW)
+            .order_by(Trip.departure_at)
+        ).all()
+        return [TimetableItem(trip_id=t.id, operator=t.operator, departure_at=t.departure_at)
+                for t in trips]
+
+    # Each list is already sorted by departure time; merge them in one pass.
+    return merge_sorted(operator_trips(operator_a), operator_trips(operator_b),
+                        key=lambda item: item.departure_at)
