@@ -1,0 +1,12 @@
+"""Collects every route group into one router, in the order of the brief's endpoint table."""
+from fastapi import APIRouter
+
+from app.api.routes import auth, bookings, health, operator, timetable, trips
+
+api_router = APIRouter()
+api_router.include_router(health.router)
+api_router.include_router(auth.router)
+api_router.include_router(trips.router)
+api_router.include_router(bookings.router)
+api_router.include_router(operator.router)
+api_router.include_router(timetable.router)

@@ -1,0 +1,1 @@
+"""SeatDesk application package."""
