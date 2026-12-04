@@ -15,8 +15,9 @@ import httpx
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import seed_data  # noqa: E402
-from algo import (duplicate_bookings, merge_sorted, pairs_for_budget_hashed,  # noqa: E402
-                  pairs_for_budget_nested, second_highest_fare)
+from app.algorithms import (duplicate_bookings, merge_sorted,  # noqa: E402
+                            pairs_for_budget_hashed, pairs_for_budget_nested,
+                            second_highest_fare)
 
 BASE = os.getenv("SEATDESK_API", "http://127.0.0.1:8000")
 failures = []
