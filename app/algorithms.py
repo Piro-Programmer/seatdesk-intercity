@@ -1,4 +1,5 @@
 """SeatDesk algorithms toolkit: plain Python, standard library only."""
+import math
 
 
 def merge_sorted(a, b, key=lambda x: x):
@@ -67,3 +68,14 @@ def pairs_for_budget_hashed(fares, budget):
         earlier.setdefault(fare, []).append(j)  # added after the lookup, so i < j always
     pairs.sort()  # the pass finds pairs ordered by j; return them ordered by (i, j)
     return pairs, lookups
+
+
+def cosine_similarity(a, b):
+    """Dot product of the two vectors divided by the product of their magnitudes.
+    Returns 0.0 when either vector has magnitude 0. Written by hand: no library."""
+    dot = sum(x * y for x, y in zip(a, b))
+    magnitude_a = math.sqrt(sum(x * x for x in a))
+    magnitude_b = math.sqrt(sum(y * y for y in b))
+    if magnitude_a == 0 or magnitude_b == 0:
+        return 0.0
+    return dot / (magnitude_a * magnitude_b)

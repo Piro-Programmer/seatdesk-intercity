@@ -15,8 +15,10 @@ import httpx
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import seed_data  # noqa: E402
-from app.algorithms import (duplicate_bookings, merge_sorted,  # noqa: E402
-                            pairs_for_budget_hashed, pairs_for_budget_nested,
+import math  # noqa: E402
+
+from app.algorithms import (cosine_similarity, duplicate_bookings,  # noqa: E402
+                            merge_sorted, pairs_for_budget_hashed, pairs_for_budget_nested,
                             second_highest_fare)
 
 BASE = os.getenv("SEATDESK_API", "http://127.0.0.1:8000")
@@ -91,8 +93,76 @@ def c2_timetable(client):
     check("C2", "/routes/1/timetable without operator_b -> status", r.status_code, 422)
 
 
+def c3_ai_search(client):
+    cases = [
+        ("Pune to Goa under 800",
+         {"origin": "Pune", "destination": "Goa", "max_fare_inr": 800, "bus_type": None}, 2, [42, 43]),
+        ("I need an AC sleeper from Mumbai to Goa below INR 1,200",
+         {"origin": "Mumbai", "destination": "Goa", "max_fare_inr": 1200, "bus_type": "AC Sleeper"},
+         0, []),
+        ("non ac bus Hyderabad to Pune",
+         {"origin": "Hyderabad", "destination": "Pune", "max_fare_inr": None,
+          "bus_type": "Non-AC Seater"}, 2, [47, 48]),
+        ("anything leaving Chennai",
+         {"origin": "Chennai", "destination": None, "max_fare_inr": None, "bus_type": None},
+         4, [7, 8, 9, 10]),
+        ("cheap bus to Bengaluru within 600 rupees",
+         {"origin": None, "destination": "Bengaluru", "max_fare_inr": 600, "bus_type": None},
+         3, [8, 9, 10]),
+    ]
+    for text, parsed, total, ids in cases:
+        r = client.post("/ai/search", json={"query": text})
+        b = r.json()
+        check("C3", f"POST /ai/search {text!r} -> status, parsed, total, ids",
+              (r.status_code, b.get("parsed"), b.get("total"), [t["id"] for t in b.get("trips", [])]),
+              (200, parsed, total, ids))
+    for text in ("hello there", "Delhi to Jaipur under 500"):
+        r = client.post("/ai/search", json={"query": text})
+        check("C3", f"POST /ai/search {text!r} -> status", r.status_code, 502)
+    check("C3", "POST /ai/search with no query -> status",
+          client.post("/ai/search", json={}).status_code, 422)
+
+
+def c4_cosine():
+    for a, b, expected in [([1, 0], [1, 0], 1.0), ([1, 0], [0, 1], 0.0), ([0, 0], [1, 1], 0.0),
+                           ([1, 2, 3], [2, 4, 6], 1.0), ([1, 1, 0], [1, 0, 1], 0.5)]:
+        value = cosine_similarity(a, b)
+        ok = math.isclose(value, expected, abs_tol=1e-9)
+        if not ok:
+            failures.append("C4")
+        print(f"C4 cosine_similarity({a}, {b}) -> {value!r} (expected {expected})  "
+              f"[{'PASS' if ok else 'FAIL'}]")
+
+
+def c4_advisories(client):
+    cases = [
+        ("refund for cancelling a ticket",
+         [(1, "Cancellation and refund policy", 0.4042), (3, "Boarding time", 0.3397),
+          (8, "Delayed departure", 0.2981)]),
+        ("luggage kg allowance",
+         [(2, "Luggage allowance", 0.6236), (6, "Rest stops", 0.2722), (3, "Boarding time", 0.2265)]),
+        ("pay seat hold within minutes",
+         [(5, "Seat hold timer", 0.6025), (7, "Child fares", 0.2683), (3, "Boarding time", 0.2631)]),
+        ("child ticket",
+         [(7, "Child fares", 0.4243), (3, "Boarding time", 0.2774), (8, "Delayed departure", 0.1826)]),
+    ]
+    for q, expected in cases:
+        r = client.get("/advisories/search", params={"q": q, "top_k": 3})
+        got = [(h["id"], h["title"], h["score"]) for h in r.json()]
+        ok = (r.status_code == 200 and len(got) == len(expected)
+              and all(g[:2] == e[:2] and abs(g[2] - e[2]) <= 0.0005 for g, e in zip(got, expected)))
+        if not ok:
+            failures.append("C4")
+        print(f"C4 GET /advisories/search?q={q!r} -> {got}  [{'PASS' if ok else 'FAIL'}]")
+    check("C4", "GET /advisories/search?q=ab -> status",
+          client.get("/advisories/search", params={"q": "ab"}).status_code, 422)
+    check("C4", "GET /advisories/search top_k=9 -> status",
+          client.get("/advisories/search", params={"q": "refund", "top_k": 9}).status_code, 422)
+
+
 def main():
     c1_algorithms()
+    c4_cosine()
 
     client = httpx.Client(base_url=BASE, timeout=10)
     try:
@@ -102,6 +172,8 @@ def main():
         failures.append("SERVER")
     else:
         c2_timetable(client)
+        c3_ai_search(client)
+        c4_advisories(client)
 
     print()
     print("ALL PASS" if not failures else f"FAILED: {', '.join(failures)}")
