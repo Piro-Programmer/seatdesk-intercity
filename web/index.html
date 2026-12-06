@@ -1,0 +1,167 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>SeatDesk · Intercity seat desk</title>
+  <meta name="description" content="Search intercity coach trips across operators and hold a seat in one click.">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Overpass:wght@600;700;800;900&family=Overpass+Mono:wght@500;700&family=Inter:wght@400;500;600;700&display=swap">
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <div class="scenery" aria-hidden="true">
+    <svg viewBox="0 0 1440 760" preserveAspectRatio="xMidYMin slice">
+      <defs>
+        <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" class="sky-top"/>
+          <stop offset=".55" class="sky-mid"/>
+          <stop offset="1" class="sky-end"/>
+        </linearGradient>
+        <linearGradient id="fade" x1="0" y1="0" x2="0" y2="1">
+          <stop offset=".62" class="fade-from"/>
+          <stop offset="1" class="fade-to"/>
+        </linearGradient>
+        <radialGradient id="glow">
+          <stop offset="0" class="glow-in"/>
+          <stop offset="1" class="glow-out"/>
+        </radialGradient>
+      </defs>
+      <rect width="1440" height="760" fill="url(#sky)"/>
+      <circle cx="1130" cy="250" r="190" fill="url(#glow)"/>
+      <circle class="sun" cx="1130" cy="250" r="56"/>
+      <path class="hill-far" d="M0 400 L120 330 L210 372 L330 286 L450 360 L560 300 L700 380 L820 296 L930 350 L1050 270 L1180 352 L1300 300 L1440 360 V760 H0Z"/>
+      <path class="hill-mid" d="M0 450 C 160 390 300 430 450 400 S 760 350 920 410 S 1240 360 1440 420 V760 H0Z"/>
+      <path class="hill-near" d="M0 520 C 220 470 420 500 620 480 S 1040 450 1440 500 V760 H0Z"/>
+      <path class="road" d="M820 430 C 870 470 960 520 1440 640 V760 H940 C 920 620 880 520 800 432Z"/>
+      <path class="road-edge" d="M800 432 C 880 520 920 620 940 760"/>
+      <path class="road-edge" d="M820 430 C 870 470 960 520 1440 640"/>
+      <path class="lanes" d="M810 431 C 880 495 1000 600 1200 760"/>
+      <g class="poles">
+        <rect x="1000" y="380" width="4" height="90"/><rect x="986" y="378" width="18" height="4"/>
+        <rect x="1120" y="410" width="5" height="120"/><rect x="1102" y="408" width="23" height="5"/>
+        <rect x="1290" y="450" width="6" height="160"/><rect x="1266" y="447" width="30" height="6"/>
+      </g>
+      <g transform="translate(1340 560)">
+        <path class="stone-body" d="M0 60 V18 A16 16 0 0 1 32 18 V60Z"/>
+        <path class="stone-cap" d="M0 22 V18 A16 16 0 0 1 32 18 V22Z"/>
+      </g>
+      <rect width="1440" height="760" fill="url(#fade)"/>
+    </svg>
+  </div>
+
+  <header class="top">
+    <nav class="nav wrap" aria-label="Main">
+      <a class="mark" href="#top" id="top"><span class="stone" aria-hidden="true"></span>SeatDesk</a>
+      <div class="nav-right">
+        <a class="nav-link" href="#results">Trips</a>
+        <span class="who" id="who" hidden></span>
+        <button class="nav-btn" id="sign-in-btn" type="button">Sign in</button>
+        <button class="nav-btn" id="sign-out-btn" type="button" hidden>Sign out</button>
+      </div>
+    </nav>
+  </header>
+
+  <main class="wrap">
+    <section class="hero" aria-labelledby="hero-title">
+      <div class="kicker">
+        <h1 id="hero-title">Every road out of town, <em>one desk.</em></h1>
+        <p>Compare intercity coaches across operators, see the seats that are really left, and hold yours in one click.</p>
+      </div>
+
+      <div class="gantry">
+        <div class="posts" aria-hidden="true"><i></i><i></i></div>
+        <section class="sign" aria-labelledby="search-title">
+          <div class="sign-head">
+            <h2 class="shield" id="search-title"><b>NH</b>Search trips</h2>
+            <span>Leave a field empty to match all</span>
+          </div>
+          <form id="search-form" class="fields" novalidate>
+            <div class="field">
+              <label for="origin">From</label>
+              <input id="origin" name="origin" type="text" placeholder="Any city" autocomplete="off" autocapitalize="words" list="cities">
+            </div>
+            <div class="field">
+              <label for="destination">To</label>
+              <input id="destination" name="destination" type="text" placeholder="Any city" autocomplete="off" autocapitalize="words" list="cities">
+            </div>
+            <div class="field">
+              <label for="max-fare">Max fare (INR)</label>
+              <input id="max-fare" name="max-fare" type="text" inputmode="numeric" placeholder="Any" autocomplete="off" spellcheck="false">
+            </div>
+            <button class="go" id="search-btn" type="submit">
+              Search
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
+            </button>
+          </form>
+          <datalist id="cities">
+            <option value="Bengaluru"></option>
+            <option value="Chennai"></option>
+            <option value="Goa"></option>
+            <option value="Hyderabad"></option>
+            <option value="Mumbai"></option>
+            <option value="Pune"></option>
+          </datalist>
+          <div class="sign-foot">
+            <span>Popular</span>
+            <button class="route-chip" type="button" data-origin="Pune" data-destination="Goa">Pune to Goa</button>
+            <button class="route-chip" type="button" data-origin="Mumbai" data-destination="Goa">Mumbai to Goa</button>
+            <button class="route-chip" type="button" data-origin="Chennai" data-destination="Bengaluru">Chennai to Bengaluru</button>
+          </div>
+        </section>
+      </div>
+
+      <aside class="board" aria-labelledby="board-title">
+        <h2 id="board-title">Next departures <span id="board-scope">all routes</span></h2>
+        <ol class="rows" id="board-rows"></ol>
+      </aside>
+    </section>
+
+    <p id="message" class="message" role="status" aria-live="polite" aria-atomic="true"></p>
+
+    <div class="results-head" id="results">
+      <h2 id="results-title">Upcoming trips</h2>
+      <dl class="meta">
+        <div><dt>Showing</dt><dd id="meta-count">–</dd></div>
+        <div><dt>Lowest fare</dt><dd id="meta-fare">–</dd></div>
+        <div><dt>First out</dt><dd id="meta-first">–</dd></div>
+      </dl>
+    </div>
+
+    <div id="trip-list" aria-labelledby="results-title"></div>
+  </main>
+
+  <footer class="foot wrap">
+    <span class="mark small"><span class="stone" aria-hidden="true"></span>SeatDesk</span>
+    <p>Fictional operators and synthetic trips. Fares in Indian Rupees.</p>
+  </footer>
+
+  <dialog class="dialog" id="login-dialog" aria-labelledby="login-title">
+    <div class="dialog-top">
+      <div class="dialog-row">
+        <span class="mark small on-sign"><span class="stone" aria-hidden="true"></span>SeatDesk</span>
+        <button class="close" id="close-login" type="button" aria-label="Close sign in">&times;</button>
+      </div>
+      <h2 id="login-title">Sign in to hold your seat</h2>
+    </div>
+    <div class="dialog-body">
+      <p class="dialog-note" id="dialog-note" aria-hidden="true"></p>
+      <form id="login-form" class="login" novalidate>
+        <div class="dfield">
+          <label for="email">Email</label>
+          <input id="email" name="email" type="email" placeholder="you@mail.test" autocomplete="email" autocapitalize="none" spellcheck="false">
+        </div>
+        <div class="dfield">
+          <label for="password">Password</label>
+          <input id="password" name="password" type="password" autocomplete="current-password">
+        </div>
+        <button class="btn" id="login-btn" type="submit">Sign in</button>
+      </form>
+    </div>
+  </dialog>
+
+  <script src="js/api.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>
