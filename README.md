@@ -1,4 +1,4 @@
-# SeatDesk
+# SeatDesk-Intercity
 
 A secured seat-booking desk for intercity bus travel: a seat-inventory database, a REST API with role-based access, an algorithms toolkit with a small assistant layer, and a thin browser client.
 
