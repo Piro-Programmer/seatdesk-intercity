@@ -1,0 +1,4 @@
+# Base directory is /web (set in the project's build settings).
+# Paths here are relative to that base, so "." publishes this folder itself.
+[build]
+  publish = "."
