@@ -20,7 +20,7 @@ GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "")
 APP_TITLE = "SeatDesk"
 APP_DESCRIPTION = "Secured seat-booking desk for intercity bus travel"
 # The browser client served on port 5500. A hosted copy of the client (for example on
-# Netlify) can be allowed through EXTRA_CORS_ORIGIN; it is empty by default, so a local
+# Vercel) can be allowed through EXTRA_CORS_ORIGIN; it is empty by default, so a local
 # run allows exactly http://localhost:5500.
 EXTRA_CORS_ORIGIN = os.getenv("EXTRA_CORS_ORIGIN", "").strip().rstrip("/")
 CORS_ORIGINS = ["http://localhost:5500"] + ([EXTRA_CORS_ORIGIN] if EXTRA_CORS_ORIGIN else [])
