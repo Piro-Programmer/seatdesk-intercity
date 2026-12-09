@@ -15,7 +15,7 @@ logger = logging.getLogger("seatdesk")
 def create_app() -> FastAPI:
     application = FastAPI(title=APP_TITLE, description=APP_DESCRIPTION)
 
-    # CORS: exactly one allowed origin, the browser client on port 5500.
+    # CORS: the browser client on port 5500 (plus EXTRA_CORS_ORIGIN only when it is set).
     application.add_middleware(
         CORSMiddleware,
         allow_origins=CORS_ORIGINS,
