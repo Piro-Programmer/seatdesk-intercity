@@ -1,7 +1,12 @@
 // SeatDesk API client: the API base address and every function that calls fetch.
 // Loaded before app.js as a classic script, so app.js can use these names directly.
 
-const API_BASE = "http://127.0.0.1:8000";
+// Run locally (http://localhost:5500) the page talks to the local API; the hosted copy
+// of the page talks to the hosted API.
+const LOCAL_API = "http://127.0.0.1:8000";
+const HOSTED_API = "https://seatdesk-intercity.onrender.com";
+const IS_LOCAL = ["localhost", "127.0.0.1", ""].includes(location.hostname);
+const API_BASE = IS_LOCAL ? LOCAL_API : HOSTED_API;
 const TOKEN_KEY = "seatdesk_token";
 const EMAIL_KEY = "seatdesk_email"; // only used to show who is signed in
 
