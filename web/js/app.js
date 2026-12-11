@@ -35,11 +35,31 @@ const booking = new Set(); // trip ids with a booking request in flight
 function setMessage(text, kind) {
   message.dataset.kind = kind || "info";
   message.textContent = text;
+  quietMessage(kind);
   // While the sign-in dialog covers the page, repeat the text inside it.
   if (loginDialog.open) {
     dialogNote.dataset.kind = kind || "info";
     dialogNote.textContent = text;
   }
+}
+
+// On a dashboard the message floats over the page, so it steps aside once it has been read.
+// The text itself stays; only the look changes (see .is-quiet in desk.css).
+let quietTimer = 0;
+function quietMessage(kind) {
+  clearTimeout(quietTimer);
+  message.classList.remove("is-quiet");
+  if (kind !== "error" && kind !== "wait") quietTimer = setTimeout(() => message.classList.add("is-quiet"), 6000);
+}
+
+// A sleeping server can take most of a minute to answer. Say so rather than look frozen.
+const SLOW_TEXT = "Still loading. The server may be waking up, which can take up to a minute.";
+function noticeIfSlow(request) {
+  const timer = setTimeout(() => setMessage(SLOW_TEXT, "wait"), 3000);
+  return request.finally(() => {
+    clearTimeout(timer);
+    if (message.textContent === SLOW_TEXT) setMessage("", "info");
+  });
 }
 
 function detailText(data, fallback) {
@@ -185,7 +205,7 @@ function setBusy(isBusy) {
 function loadTrips(announce) {
   setBusy(true);
   const url = buildTripsUrl(lastQuery.origin, lastQuery.destination, lastQuery.maxFare);
-  return searchTrips(url, data => {
+  return noticeIfSlow(searchTrips(url, data => {
     setBusy(false);
     if (!data || !Array.isArray(data.items)) {
       setMessage(detailText(data, "Could not reach SeatDesk"), "error");
@@ -198,7 +218,7 @@ function loadTrips(announce) {
   }, () => {
     setBusy(false);
     setMessage("Could not reach SeatDesk", "error");
-  });
+  }));
 }
 
 function isPositiveWholeNumber(value) {
@@ -248,6 +268,14 @@ function showSignedOut() {
   who.hidden = true;
   signInBtn.hidden = false;
   signOutBtn.hidden = true;
+  closeDesk();
+}
+
+// Forgets the session and goes back to the public page.
+function endSession() {
+  clearSession();
+  showSignedOut();
+  loadTrips(false); // a staff dashboard never loaded the trip cards
 }
 
 function openLogin(note, kind) {
@@ -257,15 +285,19 @@ function openLogin(note, kind) {
   emailInput.focus();
 }
 
-signInBtn.addEventListener("click", () => openLogin());
+let signInForBooking = false; // true when the dialog was opened by a Book button
+
+signInBtn.addEventListener("click", () => {
+  signInForBooking = false;
+  openLogin();
+});
 document.getElementById("close-login").addEventListener("click", () => loginDialog.close());
 loginDialog.addEventListener("click", event => {
   if (event.target === loginDialog) loginDialog.close(); // click on the backdrop
 });
 
 signOutBtn.addEventListener("click", () => {
-  clearSession();
-  showSignedOut();
+  endSession();
   setMessage("Signed out", "info");
   signInBtn.focus();
 });
@@ -277,7 +309,7 @@ loginForm.addEventListener("submit", event => {
   const password = passwordInput.value;
 
   loginBtn.classList.add("is-busy");
-  login(email, password)
+  noticeIfSlow(login(email, password))
     .then(result => {
       loginBtn.classList.remove("is-busy");
       if (result.status === 200 && result.data.access_token) {
@@ -286,6 +318,15 @@ loginForm.addEventListener("submit", event => {
         loginDialog.close();
         showSignedIn(email);
         setMessage("Logged in as " + email, "success");
+        openDesk().then(() => {
+          // Signed in halfway through booking: stay at the trips, not at the new dashboard above.
+          if (signInForBooking && desk.user && desk.user.role === "passenger") {
+            document.getElementById("results").scrollIntoView();
+          } else {
+            window.scrollTo(0, 0);
+          }
+          signInForBooking = false;
+        });
       } else {
         setMessage(detailText(result.data, "Sign in failed"), "error");
         passwordInput.select();
@@ -310,6 +351,7 @@ tripList.addEventListener("click", event => {
   const token = getToken();
   if (!token) {
     setMessage("Please log in first", "error");
+    signInForBooking = true;
     openLogin("Please log in first", "error");
     return; // no request is sent
   }
@@ -324,7 +366,7 @@ tripList.addEventListener("click", event => {
       if (result.status === 201) {
         const text = "Seat held: booking #" + result.data.id + ", INR " + result.data.amount_inr;
         // Reload the cards without announcing a count, then write the booking message.
-        return loadTrips(false).then(() => {
+        return Promise.all([loadTrips(false), loadDesk()]).then(() => {
           setMessage(text, "success");
           const again = tripList.querySelector('[data-trip-id="' + tripId + '"]');
           if (again) again.focus();
@@ -333,8 +375,7 @@ tripList.addEventListener("click", event => {
       button.classList.remove("is-busy");
       button.removeAttribute("aria-disabled");
       if (result.status === 401) {
-        clearSession();
-        showSignedOut();
+        endSession();
       }
       setMessage(detailText(result.data, "Booking failed"), "error");
     })
@@ -349,7 +390,14 @@ tripList.addEventListener("click", event => {
 // ---------------------------------------------------------------- start
 
 const savedEmail = getSavedEmail();
-if (getToken() && savedEmail) showSignedIn(savedEmail);
-else showSignedOut();
+if (getToken() && savedEmail) {
+  showSignedIn(savedEmail);
+  setRole(getSavedRole());
+  openDesk();
+} else {
+  showSignedOut();
+}
 
-loadTrips(true);
+// Staff dashboards have no trip cards, so there is nothing to search for.
+const startRole = getToken() ? getSavedRole() : null;
+if (startRole !== "operator" && startRole !== "conductor") loadTrips(!startRole);

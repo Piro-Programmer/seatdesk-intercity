@@ -9,6 +9,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Overpass:wght@600;700;800;900&family=Overpass+Mono:wght@500;700&family=Inter:wght@400;500;600;700&display=swap">
   <link rel="stylesheet" href="css/style.css">
+  <link rel="stylesheet" href="css/desk.css">
 </head>
 <body>
   <div class="scenery" aria-hidden="true">
@@ -55,7 +56,8 @@
     <nav class="nav wrap" aria-label="Main">
       <a class="mark" href="#top" id="top"><span class="stone" aria-hidden="true"></span>SeatDesk</a>
       <div class="nav-right">
-        <a class="nav-link" href="#results">Trips</a>
+        <span class="nav-links" id="nav-links"><a class="nav-link" href="#results">Trips</a></span>
+        <span class="role-badge" id="role-badge" hidden></span>
         <span class="who" id="who" hidden></span>
         <button class="nav-btn" id="sign-in-btn" type="button">Sign in</button>
         <button class="nav-btn" id="sign-out-btn" type="button" hidden>Sign out</button>
@@ -64,13 +66,25 @@
   </header>
 
   <main class="wrap">
+    <section class="desk" id="desk" aria-labelledby="desk-title" hidden>
+      <div class="desk-head">
+        <div>
+          <p class="desk-kicker" id="desk-kicker"></p>
+          <h1 id="desk-title" tabindex="-1"></h1>
+          <p class="desk-sub" id="desk-sub"></p>
+        </div>
+        <div class="desk-actions" id="desk-actions"></div>
+      </div>
+      <div class="desk-body" id="desk-body"></div>
+    </section>
+
     <section class="hero" aria-labelledby="hero-title">
       <div class="kicker">
         <h1 id="hero-title">Every road out of town, <em>one desk.</em></h1>
         <p>Compare intercity coaches across operators, see the seats that are really left, and hold yours in one click.</p>
       </div>
 
-      <div class="gantry">
+      <div class="gantry" id="search">
         <div class="posts" aria-hidden="true"><i></i><i></i></div>
         <section class="sign" aria-labelledby="search-title">
           <div class="sign-head">
@@ -161,7 +175,19 @@
     </div>
   </dialog>
 
+  <dialog class="dialog" id="confirm-dialog" aria-labelledby="confirm-title" aria-describedby="confirm-text">
+    <form class="dialog-body" method="dialog">
+      <h2 class="confirm-title" id="confirm-title"></h2>
+      <p id="confirm-text"></p>
+      <div class="row-btns end">
+        <button class="dbtn line" value="no">Go back</button>
+        <button class="dbtn ink" id="confirm-yes" value="yes"></button>
+      </div>
+    </form>
+  </dialog>
+
   <script src="js/api.js"></script>
+  <script src="js/desk.js"></script>
   <script src="js/app.js"></script>
 </body>
 </html>

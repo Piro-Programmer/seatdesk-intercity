@@ -9,6 +9,8 @@ const IS_LOCAL = ["localhost", "127.0.0.1", ""].includes(location.hostname);
 const API_BASE = IS_LOCAL ? LOCAL_API : HOSTED_API;
 const TOKEN_KEY = "seatdesk_token";
 const EMAIL_KEY = "seatdesk_email"; // only used to show who is signed in
+const ROLE_KEY = "seatdesk_role"; // only picks the look before /auth/me answers; the API checks the real role
+const TRIP_KEY = "seatdesk_trip"; // the trip a conductor last opened
 
 // GET /trips with the non-empty filters, in the order origin, destination, max_fare.
 function buildTripsUrl(origin, destination, maxFare) {
@@ -64,5 +66,68 @@ function clearSession() {
   try {
     localStorage.removeItem(TOKEN_KEY);
     localStorage.removeItem(EMAIL_KEY);
+    localStorage.removeItem(ROLE_KEY);
+    localStorage.removeItem(TRIP_KEY);
   } catch (err) { /* nothing to clear */ }
 }
+
+function getSavedRole() {
+  try { return localStorage.getItem(ROLE_KEY); } catch (err) { return null; }
+}
+function saveRole(role) {
+  try { localStorage.setItem(ROLE_KEY, role); } catch (err) { /* nothing to save */ }
+}
+function getDeskTrip() {
+  try { return Number(localStorage.getItem(TRIP_KEY)); } catch (err) { return 0; }
+}
+function saveDeskTrip(id) {
+  try { localStorage.setItem(TRIP_KEY, id); } catch (err) { /* nothing to save */ }
+}
+
+// ---------------------------------------------------------------- role dashboards
+
+// Generic JSON request that returns {status, data} like postJson.
+function requestJson(method, path, token, body) {
+  const headers = {};
+  if (token) headers.Authorization = "Bearer " + token;
+  const init = { method: method, headers: headers };
+  if (body !== undefined) {
+    headers["Content-Type"] = "application/json";
+    init.body = JSON.stringify(body);
+  }
+  return fetch(API_BASE + path, init)
+    .then(res => res.json().then(data => ({ status: res.status, data: data })));
+}
+
+// GET /auth/me -> {id, email, full_name, role}
+function getMe(token) { return requestJson("GET", "/auth/me", token); }
+
+// GET /bookings (passengers see their own, operators see all)
+function listBookings(token, status, limit) {
+  const params = ["limit=" + (limit || 50)];
+  if (status) params.push("status=" + encodeURIComponent(status));
+  return requestJson("GET", "/bookings?" + params.join("&"), token);
+}
+
+function payBooking(id, token) { return requestJson("POST", "/bookings/" + id + "/pay", token); }
+function cancelBooking(id, token) { return requestJson("POST", "/bookings/" + id + "/cancel", token); }
+
+// PATCH /bookings/{id}/status with "boarded" or "completed" (operator, conductor)
+function setBookingStatus(id, status, token) {
+  return requestJson("PATCH", "/bookings/" + id + "/status", token, { status: status });
+}
+
+function operatorSummary(token) { return requestJson("GET", "/operator/summary", token); }
+function releaseStaleHolds(token) { return requestJson("POST", "/operator/release-stale-holds", token); }
+
+// GET /desk/bookings: bookings with their trip details. options: {status, stale, page, limit}
+function deskBookings(token, options) {
+  const params = Object.entries(options).filter(([, value]) => value)
+    .map(([name, value]) => name + "=" + encodeURIComponent(value));
+  return requestJson("GET", "/desk/bookings?" + params.join("&"), token);
+}
+
+// GET /desk/trips and one trip's passengers (operator, conductor)
+function deskTrips(token) { return requestJson("GET", "/desk/trips", token); }
+function tripManifest(id, token) { return requestJson("GET", "/desk/trips/" + id + "/manifest", token); }
+function completeTrip(id, token) { return requestJson("POST", "/desk/trips/" + id + "/complete", token); }

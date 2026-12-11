@@ -37,13 +37,13 @@ app/
   core/        settings, database session, desk clock, password hashing, JWT, role checks
   models/      SQLAlchemy models: users, routes, trips, bookings, ledger
   schemas/     Pydantic request and response models
-  services/    business logic (trips, bookings, operator desk, timetable, assistant)
+  services/    business logic (trips, bookings, operator desk, timetable, assistant, dashboards)
   api/routes/  one router per area
   algorithms.py  Part C toolkit (standard library only)
   llm_client.py  turns a sentence into a validated TripQuery
 sql/reports.sql   the five operations reports (R1-R5)
 scripts/          walkthrough.py (Part B), check_part_c.py (Part C), run_reports.py (Part A)
-web/              browser client: index.html, css/style.css, js/api.js, js/app.js
+web/              browser client: index.html, css/ (style.css, desk.css), js/ (api.js, desk.js, app.js)
 ```
 
 ---
@@ -152,10 +152,30 @@ Settings are read once from `.env` (copied from `.env.example`). `.env` is liste
 | `GET /routes/{route_id}/timetable` | anyone | 200 merged list of `{trip_id, operator, departure_at}` | 404 unknown route; 422 `operator_a` or `operator_b` missing |
 | `POST /ai/search` | anyone | 200 `{parsed, total, trips}` | 422 missing query; 502 the model's reply was empty or invalid |
 | `GET /advisories/search` | anyone | 200 top `top_k` advisories `{id, title, score}` | 422 `q` shorter than 3 characters or `top_k` outside 1-8 |
+| `GET /desk/bookings` | passenger (own bookings), operator (all) | 200 page of bookings with passenger name, trip details and refund (optional `status`, `stale`) | 401; 403 conductor |
+| `GET /desk/trips` | operator, conductor | 200 every trip with its seats taken, paid and boarded | 401; 403 passenger |
+| `GET /desk/trips/{trip_id}/manifest` | operator, conductor | 200 the trip and its passengers | 401; 403 passenger; 404 unknown trip |
+| `POST /desk/trips/{trip_id}/complete` | operator, conductor | 200 `{"completed", "booking_ids"}`: every boarded booking on the trip becomes `completed` | 401; 403 passenger; 404 unknown trip |
+
+The four `/desk` endpoints serve the role dashboards in the browser client and are additions to the brief's table.
 
 Every response carries an `X-Process-Time` header, and every request writes one log line.
 
 **Business rules.** A booking holds 1-6 seats and starts as `held`; paying moves it to `confirmed`; staff move it `confirmed -> boarded -> completed`. A hold older than 15 minutes at the desk clock is stale and can be released. Cancelling a confirmed booking refunds 90% at 24 hours or more before departure, 50% from 12 to 24 hours, and nothing under 12 hours; a held booking cancels with no refund. Every payment and refund is written to the `ledger`.
+
+---
+
+## Dashboards
+
+Signing in changes the page to suit the role.
+
+| Role | Dashboard |
+|---|---|
+| Passenger | Traveller desk: seats waiting for payment, next boarding pass, refund if cancelled now, all bookings, then trip search |
+| Operator | Control room: revenue, bookings by status, stale holds, today's departures, and every booking with boarded / completed actions |
+| Conductor | On board, made for a phone: one trip's passengers, search, one-tap boarding, and completing the trip |
+
+The page only picks the look from the role; the API checks the role on every request.
 
 ---
 
@@ -396,5 +416,5 @@ Client rules also checked: no `innerHTML` for API data, no inline `style` or eve
 ## Known limitations
 
 - Payments are simulated: paying only moves a booking from `held` to `confirmed` and writes a ledger entry.
-- The browser client covers the passenger flow (search, sign in, book). Operator and conductor actions are available through the API and its `/docs` page.
+- Trips do not record which conductor works them, so a conductor picks any trip from the list.
 - The desk clock is fixed at `2026-12-01 09:00:00`, so the data never ages.
