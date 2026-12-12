@@ -5,8 +5,8 @@ from sqlalchemy.orm import Session, joinedload
 from app.core.clock import DESK_NOW, hours_until, minutes_before_now
 from app.core.config import ACTIVE_STATUSES, HOLD_MINUTES
 from app.models import Booking, Ledger, Route, Trip, User
-from app.schemas import (CompleteOut, DeskBooking, DeskBookingPage, DeskTrip, DeskTripList,
-                         ManifestOut, ManifestRow)
+from app.schemas import (DeskBooking, DeskBookingPage, DeskTrip, DeskTripList, ManifestOut,
+                         ManifestRow)
 from app.services.bookings import refund_percent
 from app.services.pagination import paginate
 from app.services.trips import get_trip_or_404
@@ -106,16 +106,3 @@ def build_manifest(db: Session, trip_id: int) -> ManifestOut:
         trip=_to_desk_trips(db, [trip])[0],
         rows=[ManifestRow(booking_id=b.id, passenger_name=name, seats=b.seats,
                           amount_inr=b.amount_inr, status=b.status) for b, name in rows])
-
-
-def complete_trip(db: Session, trip_id: int) -> CompleteOut:
-    """Move every boarded booking on the trip to completed."""
-    trip = get_trip_or_404(db, trip_id)
-    boarded = db.scalars(select(Booking)
-                         .where(Booking.trip_id == trip.id, Booking.status == "boarded")
-                         .order_by(Booking.id)).all()
-    for booking in boarded:
-        booking.status = "completed"
-    db.commit()
-    ids = [b.id for b in boarded]
-    return CompleteOut(completed=len(ids), booking_ids=ids)
