@@ -6,7 +6,7 @@ from app.core.config import DEFAULT_PAGE_LIMIT, MAX_PAGE_LIMIT
 from app.core.database import get_db
 from app.core.security import require_roles
 from app.models import User
-from app.schemas import CompleteOut, DeskBookingPage, DeskTripList, ManifestOut
+from app.schemas import DeskBookingPage, DeskTripList, ManifestOut
 from app.services import desk as desk_service
 
 router = APIRouter(prefix="/desk", tags=["desk"])
@@ -39,12 +39,3 @@ def trip_manifest(
     db: Session = Depends(get_db),
 ):
     return desk_service.build_manifest(db, trip_id)
-
-
-@router.post("/trips/{trip_id}/complete", response_model=CompleteOut)
-def complete_trip(
-    trip_id: int,
-    user: User = Depends(require_roles("operator", "conductor")),
-    db: Session = Depends(get_db),
-):
-    return desk_service.complete_trip(db, trip_id)

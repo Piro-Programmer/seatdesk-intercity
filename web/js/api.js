@@ -130,4 +130,15 @@ function deskBookings(token, options) {
 // GET /desk/trips and one trip's passengers (operator, conductor)
 function deskTrips(token) { return requestJson("GET", "/desk/trips", token); }
 function tripManifest(id, token) { return requestJson("GET", "/desk/trips/" + id + "/manifest", token); }
-function completeTrip(id, token) { return requestJson("POST", "/desk/trips/" + id + "/complete", token); }
+
+// Completes every boarded booking on a trip, each through PATCH /bookings/{id}/status.
+// Answers with the first refusal, or {completed: n} when all of them were accepted.
+function completeTrip(id, token) {
+  return tripManifest(id, token).then(result => {
+    if (result.status !== 200) return result;
+    const boarded = result.data.rows.filter(row => row.status === "boarded");
+    return Promise.all(boarded.map(row => setBookingStatus(row.booking_id, "completed", token)))
+      .then(answers => answers.find(answer => answer.status !== 200)
+        || { status: 200, data: { completed: boarded.length } });
+  });
+}

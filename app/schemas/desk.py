@@ -61,8 +61,3 @@ class ManifestRow(BaseModel):
 class ManifestOut(BaseModel):
     trip: DeskTrip
     rows: list[ManifestRow]
-
-
-class CompleteOut(BaseModel):
-    completed: int
-    booking_ids: list[int]
