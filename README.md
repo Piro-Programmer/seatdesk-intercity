@@ -22,7 +22,18 @@ cd web
 python -m http.server 5500
 ```
 
-Open `http://localhost:5500` (not `127.0.0.1:5500`, which CORS blocks). Every seeded user's password is `SeatDesk@2026`; try `diya@mail.test` (passenger), `ops.manager@seatdesk.test` (operator) or `conductor.one@seatdesk.test` (conductor).
+Open `http://localhost:5500` (not `127.0.0.1:5500`, which CORS blocks).
+
+### Demo accounts
+
+| Role | Email | Password |
+|---|---|---|
+| Passenger | `diya@mail.test` | `SeatDesk@2026` |
+| Passenger | `aarav@mail.test` | `SeatDesk@2026` |
+| Operator | `ops.manager@seatdesk.test` | `SeatDesk@2026` |
+| Operator | `ops.lead@seatdesk.test` | `SeatDesk@2026` |
+| Conductor | `conductor.one@seatdesk.test` | `SeatDesk@2026` |
+| Conductor | `conductor.two@seatdesk.test` | `SeatDesk@2026` |
 
 ## Configuration
 
